@@ -4,7 +4,10 @@ a = Analysis(
     ["main.py"],
     pathex=[],
     binaries=[],
-    datas=[("assets/caractere_binario.pbm", "assets")],
+    datas=[
+        ("assets/caractere_binario.pbm", "assets"),
+        ("images/*.pgm", "images"),
+    ],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

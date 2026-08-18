@@ -72,6 +72,8 @@ class TestTransformacoes3D(unittest.TestCase):
         eixos = [isometrica(p) for p in ((1, 0, 0), (0, 1, 0), (0, 0, 1))]
         comprimentos = [math.dist(origem, eixo) for eixo in eixos]
         self.assertTrue(all(math.isclose(c, 1.0) for c in comprimentos))
+        # Pontos na direção de visão (1,1,1) têm a mesma projeção.
+        self.assertEqual(isometrica((1, 1, 1)), origem)
 
     def test_reflexao_nos_tres_planos(self):
         ponto = (2, 3, 4)

@@ -10,6 +10,7 @@ import pygame
 
 from . import bezier, circunferencias, conicas, elipse, retas
 from .clipping import (
+    codigo_regiao,
     cohen_sutherland,
     poligono_retangulo,
     sutherland_hodgman,
@@ -19,18 +20,22 @@ from .coordenadas import Retangulo, mundo_para_viewport
 from .matrizes import Matriz, identidade
 from .projecoes import cubo, projetar_pontos
 from .transformacoes2d import (
+    aplicar_ponto as aplicar_ponto_2d,
     aplicar_pontos as aplicar_pontos_2d,
     cisalhamento as cisalhamento_2d,
     compor_transformacoes as compor_2d,
+    em_torno_de as em_torno_de_2d,
     escala as escala_2d,
     reflexao as reflexao_2d,
     rotacao as rotacao_2d,
     translacao as translacao_2d,
 )
 from .transformacoes3d import (
+    aplicar_ponto as aplicar_ponto_3d,
     aplicar_pontos as aplicar_pontos_3d,
     cisalhamento as cisalhamento_3d,
     compor_transformacoes as compor_3d,
+    em_torno_de as em_torno_de_3d,
     escala as escala_3d,
     reflexao as reflexao_3d,
     rotacao_x,
@@ -41,6 +46,7 @@ from .transformacoes3d import (
 from .transformacoes_imagem import (
     caractere_binario_padrao,
     carregar_pbm,
+    carregar_pgm,
     matriz_cisalhamento,
     matriz_escala,
     matriz_reflexao_horizontal,
@@ -68,6 +74,14 @@ VERMELHO = (190, 45, 60)
 CINZA = (145, 157, 175)
 REFERENCIAS_REFLEXAO_2D = ("x", "y", "origem", "y=x")
 PLANOS_REFLEXAO_3D = ("xy", "yz", "xz")
+OBJETO_2D = [(18, 12), (55, 12), (68, 35), (42, 58), (12, 38)]
+CENTRO_OBJETO_2D = (40.0, 35.0)
+ORIGEM_CUBO = (18.0, 8.0, 12.0)
+TAMANHO_CUBO = 42.0
+CENTRO_CUBO = tuple(valor + TAMANHO_CUBO / 2 for valor in ORIGEM_CUBO)
+ARQUIVOS_PGM = ("Airplane.pgm", "lena.pgm", "Lenag.pgm", "Lenasalp.pgm")
+JANELA_COHEN = Retangulo(0.0, 0.0, 200.0, 200.0)
+COMPRIMENTO_LINHA_COHEN = 330.0
 
 
 class Aplicacao:
@@ -135,11 +149,25 @@ class Aplicacao:
             [30.0],
         ]
         self.botoes_reflexao_imagem: list[tuple[pygame.Rect, int]] = []
-        imagem_exemplo = Path(__file__).resolve().parent.parent / "assets" / "caractere_binario.pbm"
-        try:
-            self.imagem = carregar_pbm(imagem_exemplo)
-        except (OSError, ValueError):
-            self.imagem = caractere_binario_padrao()
+        self.botoes_imagens: list[tuple[pygame.Rect, int]] = []
+        self.imagens: list[tuple[str, list[list[int]]]] = []
+        raiz_projeto = Path(__file__).resolve().parent.parent
+        for nome in ARQUIVOS_PGM:
+            try:
+                self.imagens.append((nome, carregar_pgm(raiz_projeto / "images" / nome)))
+            except (OSError, ValueError):
+                continue
+        if not self.imagens:
+            try:
+                binaria = carregar_pbm(raiz_projeto / "assets" / "caractere_binario.pbm")
+            except (OSError, ValueError):
+                binaria = caractere_binario_padrao()
+            tons = [[0 if pixel else 255 for pixel in linha] for linha in binaria]
+            self.imagens.append(("caractere_binario.pbm", tons))
+        self.indice_imagem = 0
+        self.imagem = self.imagens[0][1]
+        self._cache_imagem_chave: tuple[object, ...] | None = None
+        self._cache_imagem_dados: tuple[object, ...] | None = None
 
         self.controle_bezier: list[Ponto] = [
             (180.0, 560.0),
@@ -183,7 +211,13 @@ class Aplicacao:
                 self.selecao_operacao = selecao
                 self._adicionar_transformacao()
                 self._desenhar()
-        for operacao in range(6):
+        for indice in range(len(self.imagens)):
+            self.item = 4
+            self._selecionar_imagem(indice)
+            self.operacao_imagem = 0
+            self._desenhar()
+        self._selecionar_imagem(0)
+        for operacao in range(1, 6):
             self.item = 4
             self.operacao_imagem = operacao
             self._desenhar()
@@ -462,6 +496,11 @@ class Aplicacao:
     def _processar_mouse_parametros(self, evento: pygame.event.Event) -> None:
         if evento.type != pygame.MOUSEBUTTONDOWN or evento.button != 1:
             return
+        if self.item == 4:
+            for retangulo, indice in self.botoes_imagens:
+                if retangulo.collidepoint(evento.pos):
+                    self._selecionar_imagem(indice)
+                    return
         if self.item == 4 and self.operacao_imagem == 3:
             for retangulo, indice in self.botoes_reflexao_imagem:
                 if retangulo.collidepoint(evento.pos):
@@ -493,6 +532,14 @@ class Aplicacao:
         if self.campo_parametro_ativo is not None:
             self._confirmar_edicao_parametro()
 
+    def _centro_atual_2d(self) -> tuple[float, float]:
+        composta = compor_2d(matriz for _, matriz in self.operacoes_2d)
+        return aplicar_ponto_2d(composta, CENTRO_OBJETO_2D)
+
+    def _centro_atual_3d(self) -> tuple[float, float, float]:
+        composta = compor_3d(matriz for _, matriz in self.operacoes_3d)
+        return aplicar_ponto_3d(composta, CENTRO_CUBO)
+
     def _adicionar_transformacao(self) -> None:
         i = self.selecao_operacao
         if not self.modo_3d:
@@ -511,6 +558,9 @@ class Aplicacao:
                 ]
                 nome = f"Reflexão {referencia.upper()}"
                 matriz = reflexao_2d(referencia)
+            if i != 0:
+                # Leva o centro atual à origem, transforma e volta ao lugar.
+                matriz = em_torno_de_2d(matriz, self._centro_atual_2d())
             self.operacoes_2d.append((nome, matriz))
         else:
             p = self.parametros_3d[i]
@@ -544,10 +594,19 @@ class Aplicacao:
                     round(p[0]) % len(PLANOS_REFLEXAO_3D)
                 ]
                 nome, matriz = f"Reflexão {plano.upper()}", reflexao_3d(plano)
+            if i != 0:
+                # A transformação local usa o centro atual como ponto fixo.
+                matriz = em_torno_de_3d(matriz, self._centro_atual_3d())
             self.operacoes_3d.append((nome, matriz))
 
     def _tecla_imagem(self, tecla: int) -> None:
-        if tecla == pygame.K_RIGHT:
+        if tecla == pygame.K_i:
+            self._selecionar_imagem((self.indice_imagem + 1) % len(self.imagens))
+        elif tecla == pygame.K_PAGEUP:
+            self._selecionar_imagem((self.indice_imagem - 1) % len(self.imagens))
+        elif tecla == pygame.K_PAGEDOWN:
+            self._selecionar_imagem((self.indice_imagem + 1) % len(self.imagens))
+        elif tecla == pygame.K_RIGHT:
             self._cancelar_edicao_parametro()
             self.operacao_imagem = (self.operacao_imagem + 1) % 6
         elif tecla == pygame.K_LEFT:
@@ -568,6 +627,13 @@ class Aplicacao:
                 self.parametros_imagem[i][0] += 0.1 * direcao
             elif i == 5:
                 self.parametros_imagem[i][0] += 5 * direcao
+
+    def _selecionar_imagem(self, indice: int) -> None:
+        self._cancelar_edicao_parametro()
+        self.indice_imagem = indice % len(self.imagens)
+        self.imagem = self.imagens[self.indice_imagem][1]
+        self._cache_imagem_chave = None
+        self._cache_imagem_dados = None
 
     def _processar_mouse(self, evento: pygame.event.Event) -> None:
         if evento.type == pygame.MOUSEBUTTONDOWN and evento.button == 1:
@@ -741,34 +807,101 @@ class Aplicacao:
             TEXTO_FRACO,
         )
         if self.modo_recorte == 0:
-            janela = Retangulo(270, 180, 930, 650)
+            janela = JANELA_COHEN
+            janela_tela = Retangulo(380, 170, 820, 610)
             pygame.draw.rect(
                 self.tela,
                 CIANO,
-                pygame.Rect(janela.xmin, janela.ymin, janela.largura, janela.altura),
+                pygame.Rect(
+                    janela_tela.xmin,
+                    janela_tela.ymin,
+                    janela_tela.largura,
+                    janela_tela.altura,
+                ),
                 2,
             )
-            centro = (600.0, 415.0)
-            comprimento = 1040.0  # maior que a diagonal da janela
+            centro = (100.0, 100.0)
+            centro_tela = mundo_para_viewport(
+                centro, janela, janela_tela, inverter_y=True
+            )
+            comprimento = COMPRIMENTO_LINHA_COHEN
             diagonal = math.hypot(janela.largura, janela.altura)
-            angulo = math.radians(self.angulo_linha)
+            # O sinal negativo e a inversão de Y produzem rotação horária na tela.
+            angulo = -math.radians(self.angulo_linha)
             deslocamento = (
                 math.cos(angulo) * comprimento / 2,
                 math.sin(angulo) * comprimento / 2,
             )
             p1 = (centro[0] - deslocamento[0], centro[1] - deslocamento[1])
             p2 = (centro[0] + deslocamento[0], centro[1] + deslocamento[1])
-            self._segmento_custom(p1, p2, CINZA)
+            p1_tela = mundo_para_viewport(p1, janela, janela_tela, inverter_y=True)
+            p2_tela = mundo_para_viewport(p2, janela, janela_tela, inverter_y=True)
+            self._segmento_custom(p1_tela, p2_tela, CINZA)
             recortado = cohen_sutherland(p1, p2, janela)
             if recortado:
-                self._segmento_custom(recortado[0], recortado[1], VERDE, espessura=3)
+                intersecoes_tela = [
+                    mundo_para_viewport(
+                        ponto, janela, janela_tela, inverter_y=True
+                    )
+                    for ponto in recortado
+                ]
+                self._segmento_custom(
+                    intersecoes_tela[0], intersecoes_tela[1], VERDE, espessura=3
+                )
+                for indice, (ponto, ponto_tela) in enumerate(
+                    zip(recortado, intersecoes_tela), start=1
+                ):
+                    pygame.draw.circle(
+                        self.tela,
+                        AMARELO,
+                        (round(ponto_tela[0]), round(ponto_tela[1])),
+                        6,
+                    )
+                    x_rotulo = min(1010, max(50, ponto_tela[0] + 10))
+                    y_rotulo = min(610, max(145, ponto_tela[1] - 25))
+                    self._texto(
+                        f"I{indice}=({ponto[0]:.1f}, {ponto[1]:.1f})",
+                        (x_rotulo, y_rotulo),
+                        self.fonte_pequena,
+                        AMARELO,
+                    )
                 estado = "aceito após recorte"
             else:
                 estado = "rejeitado"
-            pygame.draw.circle(self.tela, AMARELO, centro, 5)
+            pygame.draw.circle(
+                self.tela,
+                VERMELHO,
+                (round(centro_tela[0]), round(centro_tela[1])),
+                5,
+            )
             self._texto(
-                f"θ={self.angulo_linha:5.1f}° horário · L={comprimento:.0f}px > diagonal={diagonal:.0f}px · ponto médio=centro · {estado}",
-                (50, 690),
+                "Janela lógica: x=[0,200], y=[0,200] · dimensão 200×200",
+                (390, 142),
+                self.fonte_pequena,
+                CIANO,
+            )
+            self._texto("(0,200)", (310, 164), self.fonte_pequena, TEXTO_FRACO)
+            self._texto("(200,200)", (825, 164), self.fonte_pequena, TEXTO_FRACO)
+            self._texto("(0,0)", (330, 594), self.fonte_pequena, TEXTO_FRACO)
+            self._texto("(200,0)", (825, 594), self.fonte_pequena, TEXTO_FRACO)
+            if recortado:
+                self._texto(
+                    "Pontos calculados pelo Cohen–Sutherland: "
+                    f"I1=({recortado[0][0]:.1f},{recortado[0][1]:.1f}) · "
+                    f"I2=({recortado[1][0]:.1f},{recortado[1][1]:.1f})",
+                    (50, 642),
+                    self.fonte_pequena,
+                    AMARELO,
+                )
+            self._texto(
+                f"θ={self.angulo_linha:5.1f}° horário · L={comprimento:.0f} > diagonal={diagonal:.1f} · ponto médio=(100,100) · {estado}",
+                (50, 670),
+                self.fonte_pequena,
+                TEXTO_FRACO,
+            )
+            self._texto(
+                f"Outcodes: P1={codigo_regiao(p1, janela):04b} · P2={codigo_regiao(p2, janela):04b}",
+                (50, 698),
                 self.fonte_pequena,
                 TEXTO_FRACO,
             )
@@ -805,25 +938,35 @@ class Aplicacao:
         self._texto(controles, (710, 88), self.fonte_pequena, AMARELO)
 
     def _desenhar_item_3(self) -> None:
-        dimensao = "3D + projeção paralela isométrica" if self.modo_3d else "2D homogêneo"
+        dimensao = (
+            "3D · projeção paralela isométrica · eixos X/Y/Z"
+            if self.modo_3d
+            else "2D homogêneo"
+        )
         self._cabecalho("Item 3 · Transformações compostas", dimensao)
         topo_viewport = 270 if self.modo_3d and self.selecao_operacao == 5 else 230
         viewport_original = Retangulo(45, topo_viewport, 545, 640)
         viewport_processada = Retangulo(655, topo_viewport, 1155, 640)
         mundo = Retangulo(-100, -85, 100, 85)
-        self._painel_viewport(
-            viewport_original,
-            "Original · janela do mundo x[-100,100], y[-85,85]",
+        titulo_original = (
+            "Original · modelo 3D fora da origem"
+            if self.modo_3d
+            else "Original · janela do mundo x[-100,100], y[-85,85]"
         )
+        self._painel_viewport(viewport_original, titulo_original)
         self._painel_viewport(
             viewport_processada,
             f"Processado · viewport (655,{topo_viewport})–(1155,640)",
         )
-        self._eixos_viewport(mundo, viewport_original)
-        self._eixos_viewport(mundo, viewport_processada)
+        if self.modo_3d:
+            self._desenhar_eixos_3d(mundo, viewport_original)
+            self._desenhar_eixos_3d(mundo, viewport_processada)
+        else:
+            self._eixos_viewport(mundo, viewport_original)
+            self._eixos_viewport(mundo, viewport_processada)
 
         if self.modo_3d:
-            vertices, arestas = cubo((18, 8, 12), 42)
+            vertices, arestas = cubo(ORIGEM_CUBO, TAMANHO_CUBO)
             original_2d = projetar_pontos(vertices)
             composta = compor_3d(matriz for _, matriz in self.operacoes_3d)
             transformados = aplicar_pontos_3d(composta, vertices)
@@ -833,10 +976,9 @@ class Aplicacao:
             operacoes = self.operacoes_3d
             opcoes = self._opcoes_3d()
         else:
-            objeto = [(18, 12), (55, 12), (68, 35), (42, 58), (12, 38)]
             composta = compor_2d(matriz for _, matriz in self.operacoes_2d)
-            transformado = aplicar_pontos_2d(composta, objeto)
-            original_mapeado = [mundo_para_viewport(p, mundo, viewport_original, inverter_y=True) for p in objeto]
+            transformado = aplicar_pontos_2d(composta, OBJETO_2D)
+            original_mapeado = [mundo_para_viewport(p, mundo, viewport_original, inverter_y=True) for p in OBJETO_2D]
             processado_mapeado = [mundo_para_viewport(p, mundo, viewport_processada, inverter_y=True) for p in transformado]
             self._poligono_custom(original_mapeado, AZUL, espessura=2)
             # Primeiro mapeia para a viewport, depois faz o recorte.
@@ -851,10 +993,23 @@ class Aplicacao:
             ordem = "… → " + ordem
         self._texto("Ordem: " + ordem, (55, 665), self.fonte_pequena, TEXTO_FRACO)
         self._texto("Recorte aplicado após Mundo → NDC → Viewport", (750, 665), self.fonte_pequena, CIANO)
+        self._texto(
+            "Operações locais: T(-C) → transformação → T(C), sem exibir as etapas auxiliares",
+            (55, 687),
+            self.fonte_pequena,
+            TEXTO_FRACO,
+        )
+        if self.modo_3d:
+            self._texto(
+                "Projeção paralela isométrica · visão (1,1,1) → origem · sem perspectiva ou ponto de fuga",
+                (55, 710),
+                self.fonte_pequena,
+                CIANO,
+            )
         self._menu_operacoes(opcoes)
         self._desenhar_campos_parametros()
         self._desenhar_botao_adicionar()
-        self._texto("TAB  2D/3D · clique ou ←/→ na operação · digite os parâmetros · ENTER/Adicionar incluir · BACKSPACE desfazer · C limpar", (45, 730), self.fonte_pequena, AMARELO)
+        self._texto("TAB  2D/3D · ←/→ operação · digite e ENTER confirma · Adicionar (ou ENTER novamente) inclui · BACKSPACE desfaz · C limpa", (45, 735), self.fonte_pequena, AMARELO)
 
     def _opcoes_2d(self) -> list[str]:
         p = self.parametros_2d
@@ -981,6 +1136,51 @@ class Aplicacao:
         pygame.draw.line(self.tela, CINZA, (viewport.xmin, origem[1]), (viewport.xmax, origem[1]))
         pygame.draw.line(self.tela, CINZA, (origem[0], viewport.ymin), (origem[0], viewport.ymax))
 
+    def _desenhar_eixos_3d(
+        self, mundo: Retangulo, viewport: Retangulo
+    ) -> None:
+        """Desenha o triedro do mundo depois da projeção isométrica."""
+        origem_3d = (0.0, 0.0, 0.0)
+        eixos = (
+            ("X", (55.0, 0.0, 0.0), VERMELHO),
+            ("Y", (0.0, 55.0, 0.0), VERDE),
+            ("Z", (0.0, 0.0, 55.0), AZUL),
+        )
+        origem_projetada = projetar_pontos([origem_3d])[0]
+        origem_tela = mundo_para_viewport(
+            origem_projetada, mundo, viewport, inverter_y=True
+        )
+        pygame.draw.circle(
+            self.tela,
+            TEXTO,
+            (round(origem_tela[0]), round(origem_tela[1])),
+            4,
+        )
+        self._texto(
+            "O",
+            (origem_tela[0] + 6, origem_tela[1] + 4),
+            self.fonte_pequena,
+            TEXTO,
+        )
+        for rotulo, extremo_3d, cor in eixos:
+            extremo_projetado = projetar_pontos([extremo_3d])[0]
+            extremo_tela = mundo_para_viewport(
+                extremo_projetado, mundo, viewport, inverter_y=True
+            )
+            self._segmento_custom(origem_tela, extremo_tela, cor, espessura=2)
+            pygame.draw.circle(
+                self.tela,
+                cor,
+                (round(extremo_tela[0]), round(extremo_tela[1])),
+                5,
+            )
+            self._texto(
+                rotulo,
+                (extremo_tela[0] + 7, extremo_tela[1] - 8),
+                self.fonte_pequena,
+                cor,
+            )
+
     def _arestas_mapeadas(
         self,
         pontos: Sequence[Ponto],
@@ -999,8 +1199,10 @@ class Aplicacao:
     def _desenhar_item_4(self) -> None:
         nomes = ["Original", "Escala", "Translação", "Reflexão", "Cisalhamento", "Rotação"]
         self._cabecalho("Item 4 · Transformações de imagem", nomes[self.operacao_imagem])
+        self._desenhar_seletor_imagem()
         self._desenhar_campos_item4()
-        pygame.draw.rect(self.tela, PAINEL, (50, 125, 1100, 535), border_radius=10)
+        pygame.draw.rect(self.tela, PAINEL, (50, 135, 1100, 525), border_radius=10)
+        nome_imagem = self.imagens[self.indice_imagem][0]
         largura = len(self.imagem[0])
         altura = len(self.imagem)
         i = self.operacao_imagem
@@ -1028,51 +1230,129 @@ class Aplicacao:
         else:
             matriz = matriz_rotacao_centro(p[0], largura, altura)
             detalhe = f"θ={p[0]:g}° em torno do centro"
-        resultado = transformar(self.imagem, matriz, 0)
 
-        xmin = min(0, resultado.origem_x)
-        ymin = min(0, resultado.origem_y)
-        xmax = max(largura, resultado.origem_x + resultado.largura)
-        ymax = max(altura, resultado.origem_y + resultado.altura)
-        alcance_x = max(1, xmax - xmin)
-        alcance_y = max(1, ymax - ymin)
-        escala_celula = max(2, min(16, 420 // alcance_x, 330 // alcance_y))
+        chave = (
+            self.indice_imagem,
+            i,
+            *(round(valor, 10) for valor in p),
+        )
+        if chave != self._cache_imagem_chave or self._cache_imagem_dados is None:
+            resultado = transformar(self.imagem, matriz, 255)
+            xmin = min(0, resultado.origem_x)
+            ymin = min(0, resultado.origem_y)
+            xmax = max(largura, resultado.origem_x + resultado.largura)
+            ymax = max(altura, resultado.origem_y + resultado.altura)
+            alcance_x = max(1, xmax - xmin)
+            alcance_y = max(1, ymax - ymin)
+            limite = 16.0 if max(largura, altura) <= 32 else 1.4
+            escala_visual = max(
+                0.05,
+                min(limite, 410 / alcance_x, 330 / alcance_y),
+            )
+            superficie_original = self._superficie_tons_cinza(
+                self.imagem, escala_visual
+            )
+            superficie_resultado = self._superficie_tons_cinza(
+                resultado.pixels, escala_visual
+            )
+            self._cache_imagem_chave = chave
+            self._cache_imagem_dados = (
+                resultado,
+                escala_visual,
+                superficie_original,
+                superficie_resultado,
+                xmin,
+                ymin,
+                xmax,
+                ymax,
+            )
+        (
+            resultado,
+            escala_visual,
+            superficie_original,
+            superficie_resultado,
+            xmin,
+            ymin,
+            xmax,
+            ymax,
+        ) = self._cache_imagem_dados
 
         meio_x = (xmin + xmax) / 2
         meio_y = (ymin + ymax) / 2
         origem_esquerda = (
-            300 - meio_x * escala_celula,
-            390 - meio_y * escala_celula,
+            300 - meio_x * escala_visual,
+            390 - meio_y * escala_visual,
         )
         origem_direita = (
-            850 - meio_x * escala_celula,
-            390 - meio_y * escala_celula,
+            850 - meio_x * escala_visual,
+            390 - meio_y * escala_visual,
         )
-        self._texto("Imagem binária PBM · fundo branco", (125, 175), self.fonte, AZUL)
-        self._texto("Resultado sem corte", (725, 175), self.fonte, VERDE)
-        self._imagem_binaria(self.imagem, origem_esquerda, escala_celula, AZUL)
+        self._texto(f"Imagem fornecida · {nome_imagem}", (125, 158), self.fonte, AZUL)
+        self._texto("Resultado sem corte", (725, 158), self.fonte, VERDE)
+        posicao_original = (round(origem_esquerda[0]), round(origem_esquerda[1]))
+        self.tela.blit(superficie_original, posicao_original)
+        pygame.draw.rect(
+            self.tela,
+            AZUL,
+            (*posicao_original, *superficie_original.get_size()),
+            1,
+        )
         posicao_resultado = (
-            origem_direita[0] + resultado.origem_x * escala_celula,
-            origem_direita[1] + resultado.origem_y * escala_celula,
+            round(origem_direita[0] + resultado.origem_x * escala_visual),
+            round(origem_direita[1] + resultado.origem_y * escala_visual),
         )
-        self._imagem_binaria(resultado.pixels, posicao_resultado, escala_celula, VERDE)
-        pygame.draw.circle(self.tela, AMARELO, origem_esquerda, 4)
-        pygame.draw.circle(self.tela, AMARELO, origem_direita, 4)
+        self.tela.blit(superficie_resultado, posicao_resultado)
+        pygame.draw.rect(
+            self.tela,
+            VERDE,
+            (*posicao_resultado, *superficie_resultado.get_size()),
+            1,
+        )
+        origem_esquerda_inteira = (round(origem_esquerda[0]), round(origem_esquerda[1]))
+        origem_direita_inteira = (round(origem_direita[0]), round(origem_direita[1]))
+        pygame.draw.circle(self.tela, AMARELO, origem_esquerda_inteira, 4)
+        pygame.draw.circle(self.tela, AMARELO, origem_direita_inteira, 4)
         self._texto("origem", (origem_esquerda[0] - 25, origem_esquerda[1] - 28), self.fonte_pequena, AMARELO)
         self._texto("origem", (origem_direita[0] - 25, origem_direita[1] - 28), self.fonte_pequena, AMARELO)
         self._texto(
-            f"{detalhe} · saída={resultado.largura}×{resultado.altura} · origem=({resultado.origem_x},{resultado.origem_y}) · zoom={escala_celula}px",
-            (70, 615),
+            f"{detalhe} · entrada={largura}×{altura} · saída={resultado.largura}×{resultado.altura}",
+            (70, 610),
             self.fonte_pequena,
             TEXTO_FRACO,
         )
-        self._texto("Mapeamento inverso (vizinho mais próximo): nenhum pygame.transform", (650, 615), self.fonte_pequena, CIANO)
-        controles = "←/→ operador"
+        self._texto(
+            f"origem da saída=({resultado.origem_x},{resultado.origem_y}) · visualização={escala_visual:.2f}×",
+            (70, 635),
+            self.fonte_pequena,
+            TEXTO_FRACO,
+        )
+        self._texto("Mapeamento inverso (vizinho mais próximo): nenhum pygame.transform", (650, 622), self.fonte_pequena, CIANO)
+        controles = "I ou botões < >  trocar imagem · ←/→ operador"
         if i in (1, 2, 4, 5):
             controles += " · clique e digite · ENTER confirmar"
         elif i == 3:
             controles += " · clique ou ↑/↓ para alternar"
-        self._texto(controles, (760, 690), self.fonte_pequena, AMARELO)
+        self._texto(controles, (480, 690), self.fonte_pequena, AMARELO)
+
+    def _desenhar_seletor_imagem(self) -> None:
+        self.botoes_imagens = []
+        self._texto("Imagem:", (45, 98), self.fonte_pequena, TEXTO_FRACO)
+        anterior = pygame.Rect(110, 86, 34, 34)
+        nome = pygame.Rect(150, 86, 190, 34)
+        proxima = pygame.Rect(346, 86, 34, 34)
+        for retangulo, texto_botao, indice in (
+            (anterior, "<", self.indice_imagem - 1),
+            (proxima, ">", self.indice_imagem + 1),
+        ):
+            pygame.draw.rect(self.tela, AZUL, retangulo, border_radius=5)
+            superficie = self.fonte_pequena.render(texto_botao, True, PAINEL)
+            self.tela.blit(superficie, superficie.get_rect(center=retangulo.center))
+            self.botoes_imagens.append((retangulo, indice % len(self.imagens)))
+        pygame.draw.rect(self.tela, PAINEL, nome, border_radius=5)
+        pygame.draw.rect(self.tela, CINZA, nome, 1, border_radius=5)
+        arquivo = self.imagens[self.indice_imagem][0]
+        superficie = self.fonte_pequena.render(arquivo, True, TEXTO)
+        self.tela.blit(superficie, superficie.get_rect(center=nome.center))
 
     def _desenhar_campos_item4(self) -> None:
         rotulos = {
@@ -1222,21 +1502,20 @@ class Aplicacao:
         for x, y in pontos:
             self._ativar_pixel(centro[0] + x, centro[1] - y, cor, espessura)
 
-    def _imagem_binaria(
-        self,
-        imagem: list[list[int]],
-        origem: tuple[float, float],
-        tamanho: int,
-        cor: Cor,
-    ) -> None:
-        for linha, valores in enumerate(imagem):
-            for coluna, valor in enumerate(valores):
-                if not valor:
-                    continue
-                inicio_x = round(origem[0] + coluna * tamanho)
-                inicio_y = round(origem[1] + linha * tamanho)
-                # Cada bloco é preenchido pixel a pixel com set_at.
-                preenchimento = max(1, tamanho - 1)
-                for dy in range(preenchimento):
-                    for dx in range(preenchimento):
-                        self._ativar_pixel(inicio_x + dx, inicio_y + dy, cor)
+    @staticmethod
+    def _superficie_tons_cinza(
+        imagem: list[list[int]], escala: float
+    ) -> pygame.Surface:
+        """Converte a matriz PGM em superfície sem usar pygame.transform."""
+        altura = len(imagem)
+        largura = len(imagem[0])
+        largura_tela = max(1, round(largura * escala))
+        altura_tela = max(1, round(altura * escala))
+        superficie = pygame.Surface((largura_tela, altura_tela))
+        for y_tela in range(altura_tela):
+            y = min(altura - 1, int(y_tela / escala))
+            for x_tela in range(largura_tela):
+                x = min(largura - 1, int(x_tela / escala))
+                tom = max(0, min(255, round(imagem[y][x])))
+                superficie.set_at((x_tela, y_tela), (tom, tom, tom))
+        return superficie

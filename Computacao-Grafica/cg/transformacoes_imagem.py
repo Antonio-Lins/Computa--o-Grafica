@@ -147,9 +147,7 @@ def caractere_binario_padrao() -> list[list[int]]:
 
 # Carrega uma imagem binária PBM no formato P1.
 def carregar_pbm(caminho: str | Path) -> list[list[int]]:
-    tokens: list[str] = []
-    for linha in Path(caminho).read_text(encoding="utf-8").splitlines():
-        tokens.extend(linha.split("#", 1)[0].split())
+    tokens = _tokens_netpbm(caminho)
     if len(tokens) < 3 or tokens[0] != "P1":
         raise ValueError("O arquivo deve estar no formato PBM ASCII P1")
     largura, altura = int(tokens[1]), int(tokens[2])
@@ -158,6 +156,34 @@ def carregar_pbm(caminho: str | Path) -> list[list[int]]:
         raise ValueError("Dimensões ou quantidade de pixels PBM inválidas")
     if any(valor not in (0, 1) for valor in valores):
         raise ValueError("Uma imagem PBM P1 só pode conter pixels 0 e 1")
+    return [
+        valores[inicio : inicio + largura]
+        for inicio in range(0, len(valores), largura)
+    ]
+
+
+def _tokens_netpbm(caminho: str | Path) -> list[str]:
+    tokens: list[str] = []
+    for linha in Path(caminho).read_text(encoding="utf-8").splitlines():
+        tokens.extend(linha.split("#", 1)[0].split())
+    return tokens
+
+
+# Carrega tons de cinza PGM ASCII P2 e normaliza a faixa para 0..255.
+def carregar_pgm(caminho: str | Path) -> list[list[int]]:
+    tokens = _tokens_netpbm(caminho)
+    if len(tokens) < 4 or tokens[0] != "P2":
+        raise ValueError("O arquivo deve estar no formato PGM ASCII P2")
+    largura, altura, maximo = map(int, tokens[1:4])
+    valores = [int(valor) for valor in tokens[4:]]
+    if largura <= 0 or altura <= 0 or not 0 < maximo <= 65535:
+        raise ValueError("Dimensões ou valor máximo PGM inválidos")
+    if len(valores) != largura * altura:
+        raise ValueError("Quantidade de pixels PGM inválida")
+    if any(valor < 0 or valor > maximo for valor in valores):
+        raise ValueError("Pixel PGM fora da faixa declarada")
+    if maximo != 255:
+        valores = [round(valor * 255 / maximo) for valor in valores]
     return [
         valores[inicio : inicio + largura]
         for inicio in range(0, len(valores), largura)

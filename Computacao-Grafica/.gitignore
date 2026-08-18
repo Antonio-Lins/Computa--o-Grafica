@@ -2,7 +2,10 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .coverage
+.venv/
 .venv-win/
+.vscode/
 build/
 dist/
+entrega/
 *.spec.bak

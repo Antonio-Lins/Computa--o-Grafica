@@ -18,6 +18,7 @@ Os algoritmos avaliados foram implementados diretamente. A aplicação não usa 
 2. Recorte
 
    - Cohen–Sutherland com a convenção de outcodes da aula G5;
+   - janela lógica `200×200`, com outcodes e coordenadas dos pontos de interseção exibidos;
    - linha maior que a diagonal da janela, centrada e girando no sentido horário;
    - Sutherland–Hodgman para recortador convexo;
    - Weiler–Atherton em rotina própria, capaz de devolver múltiplos polígonos.
@@ -29,17 +30,19 @@ Os algoritmos avaliados foram implementados diretamente. A aplicação não usa 
    - translação, escala, rotação, cisalhamento e reflexão em X, Y, na origem ou em `y=x`, em 2D;
    - translação, escala, rotações X/Y/Z, cisalhamento com seis coeficientes e reflexão nos planos XY/YZ/XZ, em 3D;
    - cubo fora da origem e projeção paralela isométrica;
+   - triedro X/Y/Z visível e direção de visão isométrica `(1,1,1)` indicada na interface;
+   - operações locais feitas em torno do centro atual: o programa compõe internamente `T(-C) → M → T(C)` e exibe somente o resultado;
    - fluxo Mundo → NDC → Viewport;
    - recorte de retas/polígonos somente depois do mapeamento para a viewport.
 
 4. Transformações de imagem
 
    - escala, translação, reflexão horizontal/vertical, cisalhamento e rotação;
-   - imagem binária do caractere F em `assets/caractere_binario.pbm`;
+   - seleção das imagens fornecidas `Airplane.pgm`, `lena.pgm`, `Lenag.pgm` e `Lenasalp.pgm`;
    - mapeamento inverso com vizinho mais próximo;
    - caixa de saída recalculada para não cortar pixels após a transformação.
 
-Como as imagens citadas na atividade não estavam disponíveis no Classroom, foi usada a imagem binária de um caractere, alternativa permitida pelo próprio Item 4.
+O arquivo PBM do caractere permanece apenas como contingência caso os quatro arquivos PGM não sejam encontrados.
 
 5. Bézier cúbica
 
@@ -74,11 +77,11 @@ Na tela principal, pressione `1` a `5` para abrir um item. `Esc` retorna ao menu
 |---|---|
 | Item 1 | `←/→` alterna os algoritmos; clique nos campos, digite coordenadas e medidas e confirme com `Enter` |
 | Item 2 | `Tab` alterna as três rotinas; `Espaço` pausa; `R` reinicia o ângulo |
-| Item 3 | `Tab` alterna 2D/3D; clique ou use `←/→` para escolher a operação; `↑/↓` alterna eixos/planos de reflexão; clique nos campos e digite os demais parâmetros; use `Enter` ou `Adicionar`; `Backspace` desfaz; `C` limpa |
-| Item 4 | `←/→` escolhe o operador; na reflexão, clique em Horizontal/Vertical ou use `↑/↓`; nos demais operadores, digite os parâmetros e confirme com `Enter` |
+| Item 3 | `Tab` alterna 2D/3D; clique ou use `←/→` para escolher a operação; `↑/↓` alterna eixos/planos de reflexão; `Enter` confirma o campo; depois clique em `Adicionar` ou pressione `Enter` novamente para incluir a transformação; `Backspace` desfaz; `C` limpa |
+| Item 4 | `I` ou os botões `< >` troca a imagem; `←/→` escolhe o operador; na reflexão, clique em Horizontal/Vertical ou use `↑/↓`; nos demais operadores, digite os parâmetros e confirme com `Enter` |
 | Item 5 | selecione `P0…P3` e digite `x/y`, ou arraste o ponto; `+/-` muda a amostragem; `R` restaura |
 
-No Item 3, a ordem exibida na faixa inferior é a ordem efetiva de aplicação. Por exemplo, `T → R` significa primeiro transladar e depois rotacionar. Isso é importante porque multiplicação de matrizes é associativa, mas não comutativa.
+No Item 3, a ordem exibida na faixa inferior é a ordem efetiva de aplicação. Como o objeto começa fora da origem, toda operação diferente de translação usa o centro atual `C` como pivô: primeiro leva `C` à origem, aplica a matriz e retorna `C` ao lugar. As etapas auxiliares são apenas parte da matriz composta e não aparecem como movimentos na tela. Escala não uniforme e rotação em ordens invertidas demonstram que a composição não é comutativa.
 
 ## Testes
 
@@ -114,7 +117,7 @@ Nesta entrega local, o executável foi gerado e validado com `--smoke-test` (có
 
 ```text
 dist\ProjetoComputacaoGrafica.exe
-SHA-256: 38945A5EA13B49DF351FD769C4518DCC4D683ACACABFA9673296FD1972971FBA
+SHA-256: 90B98090068317041CEC164BA89AE2934DE158594F401114AAC0E961BA2318E7
 ```
 
 A pasta `dist/` não é versionada por padrão. Depois de clonar ou mover somente os fontes, execute novamente `build_windows.bat` e confirme a presença do arquivo antes da entrega.
@@ -137,6 +140,8 @@ cg/
   bezier.py                     Bézier cúbica
   ui.py                         interface Pygame integrada
 assets/                         imagem binária de demonstração
+images/                         quatro imagens PGM fornecidas para o Item 4
+docs/                           algoritmos, matriz de requisitos e roteiro
 tests/                          testes automatizados
 ```
 
@@ -146,3 +151,8 @@ Detalhes matemáticos e pseudocódigos estão em [docs/ALGORITMOS.md](docs/ALGOR
 
 A implementação foi conferida contra o enunciado oficial, as aulas G1–G6, o livro *Computer Graphics with OpenGL* (Hearn, Baker e Carithers), a apostila da USP e o livro *Processamento Digital de Imagens* (Ogê Marques Filho e Hugo Vieira Neto).
 
+## Integrantes
+
+- Antônio da Silva Lins
+- Gabriel Trigueiro Fernandes
+- José Eudson de Almeida Cordeiro

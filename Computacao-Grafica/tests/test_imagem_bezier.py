@@ -10,6 +10,7 @@ from cg.transformacoes_imagem import (
     matriz_rotacao_centro,
     matriz_translacao,
     carregar_pbm,
+    carregar_pgm,
     transformar,
 )
 
@@ -73,6 +74,22 @@ class TestTransformacoesImagem(unittest.TestCase):
         imagem = carregar_pbm(caminho)
         self.assertEqual((len(imagem[0]), len(imagem)), (7, 9))
         self.assertTrue(all(pixel in (0, 1) for linha in imagem for pixel in linha))
+
+    def test_carrega_as_quatro_imagens_pgm_fornecidas(self):
+        pasta = Path(__file__).parent.parent / "images"
+        dimensoes = {
+            "Airplane.pgm": (256, 256),
+            "lena.pgm": (256, 256),
+            "Lenag.pgm": (243, 243),
+            "Lenasalp.pgm": (243, 243),
+        }
+        for nome, dimensao in dimensoes.items():
+            with self.subTest(nome=nome):
+                imagem = carregar_pgm(pasta / nome)
+                self.assertEqual((len(imagem[0]), len(imagem)), dimensao)
+                self.assertTrue(
+                    all(0 <= pixel <= 255 for linha in imagem for pixel in linha)
+                )
 
 
 if __name__ == "__main__":
