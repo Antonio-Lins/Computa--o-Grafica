@@ -34,7 +34,8 @@ def _acumular(destino: list[Pixel], vistos: set[Pixel], pontos: list[Pixel]) -> 
             destino.append(ponto)
 
 
-# Calcula 45 graus pela equação y = sqrt(r²-x²).
+# Calcula a circunferência usando y = sqrt(r²-x²).
+# Sem otimização: varre X de -raio até +raio para evidenciar falhas.
 def equacao_explicita(xc: int, yc: int, raio: int) -> list[Pixel]:
     _validar_raio(raio)
     if raio == 0:
@@ -42,31 +43,33 @@ def equacao_explicita(xc: int, yc: int, raio: int) -> list[Pixel]:
 
     pixels: list[Pixel] = []
     vistos: set[Pixel] = set()
-    x = 0
-    while True:
+    
+    # Implementação bruta ensinada nos livros
+    for x in range(-raio, raio + 1):
         y = round(math.sqrt(max(0, raio * raio - x * x)))
-        if x > y:
-            break
-        _acumular(pixels, vistos, pontos_simetria_8(xc, yc, x, y))
-        x += 1
+        # Adiciona a metade de cima e a metade de baixo
+        _acumular(pixels, vistos, [(xc + x, yc + y), (xc + x, yc - y)])
+        
     return pixels
 
 
-# Calcula os pontos de 0 a 45 graus e usa simetria para completar o círculo.
+# Calcula usando senos e cossenos de 0 a 360 graus.
+# Sem otimização: uso fixo de 360 graus, evidenciando falhas em raios grandes.
 def trigonometrica(xc: int, yc: int, raio: int) -> list[Pixel]:
     _validar_raio(raio)
     if raio == 0:
         return [(xc, yc)]
 
-    # Usa um passo próximo de um pixel para não deixar buracos.
-    amostras = max(1, math.ceil(raio * math.pi / 4))
     pixels: list[Pixel] = []
     vistos: set[Pixel] = set()
-    for indice in range(amostras + 1):
-        angulo = (math.pi / 4) * indice / amostras
-        x = round(raio * math.sin(angulo))
-        y = round(raio * math.cos(angulo))
-        _acumular(pixels, vistos, pontos_simetria_8(xc, yc, x, y))
+    
+    # Implementação bruta: 360 amostras fixas
+    for graus in range(360):
+        angulo = math.radians(graus)
+        x = round(raio * math.cos(angulo))
+        y = round(raio * math.sin(angulo))
+        _acumular(pixels, vistos, [(xc + x, yc + y)])
+        
     return pixels
 
 
