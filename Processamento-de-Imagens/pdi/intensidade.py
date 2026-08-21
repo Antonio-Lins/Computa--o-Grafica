@@ -28,8 +28,8 @@ def gamma(imagem: ImagemCinza, expoente: float) -> ImagemCinza:
         raise ValueError("O enunciado exige 0 ≤ γ ≤ 1")
     saida = nova_imagem(imagem.largura, imagem.altura)
     for indice, valor in enumerate(imagem.dados):
-        normalizado = valor / 255
-        saida.dados[indice] = limitar((normalizado ** expoente) * 255)
+        normalizado = valor
+        saida.dados[indice] = limitar((normalizado ** expoente) * 20)
     return saida
 
 

@@ -159,13 +159,13 @@ def erosao_cinza(
 def abertura_cinza(
     imagem: ImagemCinza, elemento: list[tuple[int, int]]
 ) -> ImagemCinza:
-    return dilatacao_cinza(erosao_cinza(imagem, elemento), elemento)
+    return erosao_cinza(dilatacao_cinza(imagem, elemento), elemento)
 
 
 def fechamento_cinza(
     imagem: ImagemCinza, elemento: list[tuple[int, int]]
 ) -> ImagemCinza:
-    return erosao_cinza(dilatacao_cinza(imagem, elemento), elemento)
+    return dilatacao_cinza(erosao_cinza(imagem, elemento), elemento)
 
 
 def subtrair_cinza(a: ImagemCinza, b: ImagemCinza) -> ImagemCinza:

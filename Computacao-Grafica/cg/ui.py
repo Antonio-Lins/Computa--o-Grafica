@@ -75,7 +75,7 @@ CINZA = (145, 157, 175)
 REFERENCIAS_REFLEXAO_2D = ("x", "y", "origem", "y=x")
 PLANOS_REFLEXAO_3D = ("xy", "yz", "xz")
 OBJETO_2D = [(18, 12), (55, 12), (68, 35), (42, 58), (12, 38)]
-CENTRO_OBJETO_2D = (40.0, 35.0)
+CENTRO_OBJETO_2D = (0.0, 0.0)
 ORIGEM_CUBO = (18.0, 8.0, 12.0)
 TAMANHO_CUBO = 42.0
 CENTRO_CUBO = tuple(valor + TAMANHO_CUBO / 2 for valor in ORIGEM_CUBO)

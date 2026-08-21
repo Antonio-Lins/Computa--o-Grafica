@@ -32,7 +32,7 @@ FILTROS = {
 # Máscara 3x3 mostrada na aula 9: centro 9 e oito vizinhos -1.
 MASCARA_PASSA_ALTA = [
     [-1, -1, -1],
-    [-1, 9, -1],
+    [-1, 8, -1],
     [-1, -1, -1],
 ]
 PREWITT_X = [[-1, 0, 1], [-1, 0, 1], [-1, 0, 1]]
